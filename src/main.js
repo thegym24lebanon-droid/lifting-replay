@@ -4,21 +4,22 @@ import { BarPath, videoPoint } from './tracker.js';
 import { GalleryClip } from './gallery.js';
 import { ReplayZoom } from './zoom.js';
 import { frameIndex, snapFrame, adjacentFrame, FrameJog } from './frames.js';
+import { closeCameras, openDualCameras } from './cameras.js';
 const $ = id => document.getElementById(id);
 let saved = {}; try { saved = JSON.parse(localStorage.getItem('lifting-settings') || '{}'); } catch {}
-const settings = {delay: Math.max(5, Math.min(30, Number(saved.delay) || 10)), facing: saved.facing === 'user' ? 'user' : 'environment', fineScrub: saved.fineScrub !== false};
+const settings = {delay: Math.max(5, Math.min(30, Number(saved.delay) || 10)), facing: ['user', 'dual'].includes(saved.facing) ? saved.facing : 'environment', fineScrub: saved.fineScrub !== false};
 const persist = () => { try { localStorage.setItem('lifting-settings', JSON.stringify(settings)); } catch {} };
 $('app').innerHTML = `
 <header><a class="brand" href="./"><img src="./icons/civr-full-v9-192.png" alt="CI VR"><span>Video Replay</span></a><div class="header-actions"><button id="tvHelp">Connect to TV</button><button id="install" class="primary" aria-haspopup="dialog">Add to home screen</button></div></header>
-<main><div class="setup"><label>Mode<select id="captureMode"><option value="running">Running Camera</option><option value="record">Record &amp; Review</option></select></label><label>Camera<select id="facing"><option value="environment">Rear camera</option><option value="user">Front camera</option></select></label><label class="delay-control"><span><span id="delayTitle">Replay delay</span> <strong id="delayValue"></strong></span><input id="delay" aria-label="Delay in seconds" type="range" min="5" max="30" step="1"></label></div><input id="galleryFile" type="file" accept="video/*" aria-label="Choose a gallery video" hidden>
-<section class="viewer" id="viewer"><canvas id="replay" aria-label="Replay"></canvas><div id="empty"><div class="empty-content"><img id="civrLogo" src="./branding/civr-logo-v4.png" alt="CIVR — Real. Intelligent. Coaching." width="1280" height="1280"><p id="emptyMessage">Start camera or choose a gallery video</p></div></div><div id="livePreview" hidden><video id="camera" muted playsinline autoplay></video><span>LIVE</span></div><div class="bar-tools"><div><button id="trackBar" disabled>Track bar</button><button id="clearTrack" hidden>Clear path</button></div><span id="trackStatus" role="status" hidden></span></div><div class="viewer-top"><div class="viewer-state"><img class="fullscreen-brand" src="./icons/civr-full-v9-192.png" alt="CI VR"><span id="badge">CAMERA OFF</span></div><button id="fullscreen">Full screen</button></div><div class="viewer-bottom"><span id="status" role="status">Ready</span><button id="screenStop" hidden>Stop</button></div><div class="fullscreen-transport"><div class="timeline-title"><label for="fsScrub">Replay timeline</label><span id="fsPosition">0:00 / 0:00</span></div><input id="fsScrub" aria-label="Full-screen replay timeline" type="range" min="0" max="0" value="0" step="0.01" disabled><div class="transport-row"><button id="fsPause" class="primary" disabled>Play</button><label>Speed<select id="fsSpeed" disabled><option value="1">1×</option><option value="0.5">0.5×</option><option value="0.25">0.25×</option></select></label><button id="fsLive" disabled>Return to delay</button></div></div></section>
+<main><div class="setup"><label>Mode<select id="captureMode"><option value="running">Running Camera</option><option value="record">Record &amp; Review</option></select></label><label>Camera<select id="facing"><option value="environment">Rear camera</option><option value="user">Front camera</option><option value="dual">Front + rear</option></select></label><label class="delay-control"><span><span id="delayTitle">Replay delay</span> <strong id="delayValue"></strong></span><input id="delay" aria-label="Delay in seconds" type="range" min="5" max="30" step="1"></label></div><input id="galleryFile" type="file" accept="video/*" aria-label="Choose a gallery video" hidden>
+<section class="viewer" id="viewer"><canvas id="replay" aria-label="Replay"></canvas><div id="empty"><div class="empty-content"><img id="civrLogo" src="./branding/civr-logo-v4.png" alt="CIVR — Real. Intelligent. Coaching." width="1280" height="1280"><p id="emptyMessage">Start camera or choose a gallery video</p></div></div><div id="livePreview" hidden><video id="camera" muted playsinline autoplay></video><video id="rearCamera" muted playsinline autoplay hidden></video><span>LIVE</span></div><div class="bar-tools"><div><button id="trackBar" disabled>Track bar</button><button id="clearTrack" hidden>Clear path</button></div><span id="trackStatus" role="status" hidden></span></div><div class="viewer-top"><div class="viewer-state"><img class="fullscreen-brand" src="./icons/civr-full-v9-192.png" alt="CI VR"><span id="badge">CAMERA OFF</span></div><button id="fullscreen">Full screen</button></div><div class="viewer-bottom"><span id="status" role="status">Ready</span><button id="screenStop" hidden>Stop</button></div><div class="fullscreen-transport"><div class="timeline-title"><label for="fsScrub">Replay timeline</label><span id="fsPosition">0:00 / 0:00</span></div><input id="fsScrub" aria-label="Full-screen replay timeline" type="range" min="0" max="0" value="0" step="0.01" disabled><div class="transport-row"><button id="fsPause" class="primary" disabled>Play</button><label>Speed<select id="fsSpeed" disabled><option value="1">1×</option><option value="0.5">0.5×</option><option value="0.25">0.25×</option></select></label><button id="fsLive" disabled>Return to delay</button></div></div></section>
 <div class="capture-controls"><button id="start" class="primary">Start camera</button><button id="stop" disabled>Stop</button><button id="openGallery">Analyze gallery video</button><span id="storage">Up to 90s rolling review</span></div>
 <section class="transport"><div class="timeline-title"><span id="reviewLabel">Replay</span><span id="position">0:00 / 0:00</span></div><input id="scrub" aria-label="Replay timeline" type="range" min="0" max="0" value="0" step="0.01" disabled><div class="transport-row"><button id="back" disabled>−5s</button><button id="pause" class="primary" disabled>Play</button><button id="forward" disabled>+5s</button><label>Speed<select id="speed" disabled><option value="1">1×</option><option value="0.5">0.5×</option><option value="0.25">0.25×</option></select></label><button id="live" disabled>Return to delay</button></div></section><p id="error" role="alert" hidden></p>
 <dialog id="help"><h2>Connect to TV</h2><p>On your Galaxy, open Quick Settings → <strong>Smart View</strong>, select your ScreenCast receiver, and accept the connection. Return here and tap <strong>TV view</strong>.</p><p>Rotate the phone to landscape. If available, choose <strong>Full screen on connected device</strong> in Smart View’s aspect ratio settings. Tap <strong>Hide controls</strong> for the largest unobstructed picture; tap the picture to bring them back.</p><p>The whole video is preserved. Portrait videos have side borders on a wide TV. The phone and TV show the same screen; ScreenCast adds its own latency beyond the selected delay.</p><p>Keep this page open and the screen awake. If the receiver is missing, check its Android / Miracast mode and compatibility, or use a compatible USB-C to HDMI connection.</p><button id="closeHelp" class="primary">Done</button></dialog>
 <dialog id="installHelp"><h2>Add to home screen</h2><img class="install-icon" src="./branding/civr-logo-v4.png" alt="CIVR — Real. Intelligent. Coaching."><p id="installInstructions">Open this page in Chrome, then tap <strong>⋮ → Add to home screen → Install</strong>. If Chrome offers <strong>Create shortcut</strong>, choose it.</p><p>You can add the installed app to your home screen by finding <strong>Video Replay</strong> in your app drawer, holding its icon, then tapping <strong>Add to Home</strong>.</p><p>Internet is required to open the app. Footage is temporary and clears on reload.</p><button id="closeInstall" class="primary">Done</button></dialog></main>`;
 $('delay').value = settings.delay; $('delayValue').textContent = `${settings.delay}s`; $('facing').value = settings.facing;
 const buffer = new ReplayBuffer(90, 96 * 1024 * 1024);
-let mode = 'running', stream, timer, running = false, starting = false, busy = false, drawing = false, lastFrame, origin = 0, playhead = 0, follow = true, paused = true, speed = 1, previousTick = 0, wake, session = 0, countdown = null;
+let mode = 'running', streams = [], timer, running = false, starting = false, busy = false, drawing = false, lastFrame, origin = 0, playhead = 0, follow = true, paused = true, speed = 1, previousTick = 0, wake, session = 0, countdown = null;
 let gallery = null, loadingGallery = false, pendingGallery = null;
 const screenActions = document.createElement('div'); screenActions.className = 'screen-actions';
 screenActions.innerHTML = '<button id="screenStart" class="primary">Turn camera on</button><button id="screenGallery">Gallery video</button>';
@@ -68,6 +69,8 @@ for (const [range, prefix] of [['scrub',''],['fsScrub','fs']]) {
   $(range).after(controls);
 }
 const capture = document.createElement('canvas');
+const cameras = [$('camera'), $('rearCamera')];
+let feedProgress = [];
 const trackCanvas = document.createElement('canvas');
 let selectingBar = false, reportedLoss = null, trackingWork = false, draftPoint = null, trackingHold = null;
 const viewport = document.createElement('div'); viewport.id = 'replayViewport';
@@ -202,12 +205,41 @@ function drawGallery() {
   paintPath(canvas, video.currentTime); lastFrame = { time: video.currentTime, gallery: true };
 }
 async function sample() {
-  if (!running || busy || !$('camera').videoWidth) return;
+  if (!running) return;
+  const feeds = cameras.slice(0, streams.length);
+  const dual = feeds.length === 2;
+  if (dual) {
+    const now = performance.now();
+    for (const [index, video] of feeds.entries()) {
+      const previous = feedProgress[index];
+      if (video.currentTime !== previous.time) {
+        feedProgress[index] = {time: video.currentTime, at: now};
+      } else if (now - previous.at > 3000) {
+        stop(false);
+        error('One camera stopped updating. Review the retained footage or try starting both cameras again.');
+        return;
+      }
+    }
+  }
+  if (busy || feeds.some(video => video.readyState < 2 || !video.videoWidth)) return;
   busy = true; const token = session;
   try {
-    const video = $('camera'), w = Math.min(960, video.videoWidth);
-    capture.width = w; capture.height = Math.round(video.videoHeight * w / video.videoWidth);
-    capture.getContext('2d').drawImage(video,0,0,capture.width,capture.height);
+    const video = feeds[0];
+    capture.width = dual ? 960 : Math.min(960, video.videoWidth);
+    capture.height = dual ? 540 : Math.round(video.videoHeight * capture.width / video.videoWidth);
+    const context = capture.getContext('2d');
+    if (dual) {
+      const panelWidth = capture.width / 2;
+      context.fillStyle = '#000';
+      context.fillRect(0, 0, capture.width, capture.height);
+      for (const [index, feed] of feeds.entries()) {
+        const scale = Math.min(panelWidth / feed.videoWidth, capture.height / feed.videoHeight);
+        const width = feed.videoWidth * scale, height = feed.videoHeight * scale;
+        context.drawImage(feed, index * panelWidth + (panelWidth - width) / 2, (capture.height - height) / 2, width, height);
+      }
+    } else {
+      context.drawImage(video, 0, 0, capture.width, capture.height);
+    }
     const time = seconds(), blob = await new Promise(resolve => capture.toBlob(resolve,'image/jpeg',0.72));
     if (blob && running && token === session) {
       if (!buffer.add(time,blob)) { stop(false); error('Recording stopped at the 128 MiB memory limit. Your complete captured footage is ready to review. Record next clears this clip.'); }
@@ -220,27 +252,58 @@ async function start() {
   gallery?.pause(); barPath.cancel(); paused = true;
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) { error('Camera access requires a trusted HTTPS link. Open this app in Chrome.'); return; }
   const token = ++session; starting = true; $('start').disabled = true; $('captureMode').disabled = true; $('facing').disabled = true; error('');
+  const dual = settings.facing === 'dual';
   try {
-    const acquired = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:settings.facing},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:15,max:15}},audio:false});
-    if (token !== session) { acquired.getTracks().forEach(t=>t.stop()); return; }
-    stream = acquired; $('camera').srcObject = stream;
-    await $('camera').play();
+    const mediaDevices = navigator.mediaDevices;
+    const acquired = dual
+      ? await openDualCameras(mediaDevices, () => token === session)
+      : [await mediaDevices.getUserMedia({video:{facingMode:{ideal:settings.facing},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:15,max:15}},audio:false})];
+    if (token !== session) { closeCameras(acquired); return; }
+    streams = acquired;
+    $('livePreview').classList.toggle('dual-preview', dual);
+    $('rearCamera').hidden = !dual;
+    let playTimeout;
+    try {
+      await Promise.race([
+        Promise.all(streams.map((stream, index) => {
+          const video = cameras[index];
+          video.srcObject = stream;
+          return video.play();
+        })),
+        new Promise((_, reject) => {
+          playTimeout = setTimeout(() => reject(new Error('Camera preview timed out.')), 7000);
+        })
+      ]);
+    } finally {
+      clearTimeout(playTimeout);
+    }
     if (token !== session) return;
+    if (dual && streams.some(stream => stream.getVideoTracks()[0].readyState !== 'live')) {
+      throw new Error('A camera disconnected during startup.');
+    }
     clearTracking(); zoom.reset(); gallery?.close(); gallery = null; buffer.clear(); buffer.seconds = mode === 'running' ? 90 : Infinity; buffer.maxBytes = (mode === 'running' ? 96 : 128) * 1024 * 1024; buffer.retainAll = mode === 'record';
     countdown = null; origin = performance.now(); previousTick = origin; playhead = 0; follow = mode === 'running'; paused = false; speed = 1; $('speed').value = '1'; lastFrame = null;
     $('replay').getContext('2d').clearRect(0,0,$('replay').width,$('replay').height);
     running = true; $('empty').hidden = true; $('stop').disabled = false; $('start').textContent = mode === 'record' ? 'Recording' : 'Camera running'; controls(false); layout(true);
-    stream.getVideoTracks()[0].addEventListener('ended',() => { if(running && token === session) { stop(false); error('Camera connection ended. Retained footage is ready to review.'); } });
-    timer = setInterval(sample, 1000/15); await sample();
+    for (const stream of streams) {
+      stream.getVideoTracks()[0].addEventListener('ended', () => {
+        if (running && token === session) {
+          stop(false);
+          error('Camera connection ended. Retained footage is ready to review.');
+        }
+      });
+    }
+    feedProgress = cameras.map(video => ({time: video.currentTime, at: performance.now()}));
+    timer = setInterval(sample, dual ? 100 : 1000/15); await sample();
     try { const lock = await navigator.wakeLock?.request('screen'); if (running && token === session) wake = lock; else lock?.release().catch(()=>{}); } catch {}
   } catch (e) {
-    if (token === session) { stop(false); error(e.name === 'NotAllowedError' ? 'Camera permission was denied. Allow camera access in Chrome settings, then try again.' : `Could not start camera: ${e.message}`); }
+    if (token === session) { stop(false); error(e.name === 'NotAllowedError' ? 'Camera permission was denied. Allow camera access in Chrome settings, then try again.' : dual ? 'Could not open both cameras. Try Chrome directly, or select a single camera if your device does not support simultaneous capture.' : `Could not start camera: ${e.message}`); }
   } finally { if (token === session) { starting = false; $('start').disabled = running; $('captureMode').disabled = running; $('facing').disabled = running; } }
 }
 function stop(autoReplay = true) {
   trackingHold = null;
   const wasRunning = running, stoppedAt = performance.now();
-  ++session; starting = false; running = false; clearInterval(timer); stream?.getTracks().forEach(t=>t.stop()); stream = null; $('camera').srcObject = null;
+  ++session; starting = false; running = false; clearInterval(timer); closeCameras(streams); streams = []; cameras.forEach(video => { video.srcObject = null; });
   wake?.release().catch(()=>{}); wake = null; follow = false; paused = true;
   countdown = autoReplay && wasRunning && mode === 'record' && buffer.frames.length ? stoppedAt + settings.delay * 1000 : null;
   if (wasRunning && mode === 'record') playhead = buffer.first;
