@@ -53,3 +53,15 @@ body.tv-view-open{overflow:hidden}.viewer.tv-mode{position:fixed;inset:0;width:1
 .viewer.has-footage:not(:fullscreen):not(.tv-mode) .fullscreen-transport .transport-row,.viewer.has-footage:not(:fullscreen):not(.tv-mode) .fullscreen-transport .frame-controls,.viewer.has-footage:not(:fullscreen):not(.tv-mode) .fullscreen-transport .timeline-title{display:none}
 .viewer.has-footage.scrubbing .fullscreen-transport{visibility:visible;pointer-events:auto}
 .viewer.has-footage.scrubbing .fullscreen-transport>:not(input){display:none}
+
+#livePreview.dual-preview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#livePreview.dual-preview video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
